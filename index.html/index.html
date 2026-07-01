@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Flappy Bird 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #70c5ce; }
+        #score { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); 
+                 font-family: Arial; font-size: 40px; color: white; font-weight: bold; 
+                 text-shadow: 2px 2px 0px #000; z-index: 10; }
+    </style>
+    <!-- Nhúng thư viện đồ họa Three.js để làm môi trường 3D -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="score">0</div>
+    <script>
+        // 1. Khởi tạo Không gian 3D (Scene, Camera, Renderer)
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x70c5ce);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 0, 12); // Góc nhìn từ bên cạnh vào giống bản 2D nhưng có chiều sâu 3D
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // 2. Thêm Ánh Sáng cho không gian 3D
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight.position.set(10, 20, 15);
+        scene.add(dirLight);
+
+        // 3. Tạo Nhân Vật "Chim Flappy" (Hình cầu 3D màu vàng)
+        const birdGeometry = new THREE.SphereGeometry(0.5, 32, 32);
+        const birdMaterial = new THREE.MeshStandardMaterial({ color: 0xffd700, roughness: 0.3 });
+        const bird = new THREE.Mesh(birdGeometry, birdMaterial);
+        bird.position.set(-4, 0, 0);
+        scene.add(bird);
+
+        // Các biến vật lý điều khiển game
+        let velocity = 0;
+        const gravity = -0.004; // Trọng lực hút xuống
+        const jumpStrength = 0.10; // Lực nhảy khi ấn Space
+        let score = 0;
+        let isGameOver = false;
+        const pipes = [];
+
+        // Sự kiện Nhấn Phím cách (Space) hoặc Chạm màn hình để bay lên
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                if (isGameOver) resetGame();
+                else velocity = jumpStrength;
+            }
+        });
+        window.addEventListener('touchstart', () => {
+            if (isGameOver) resetGame();
+            else velocity = jumpStrength;
+        });
+
+        // 4. Hàm Tạo Cột (Ống chướng ngại vật dạng hình trụ 3D)
+        function createPipe() {
+            const pipeWidth = 1.2;
+            const gap = 3.5; // Khoảng trống giữa ống trên và ống dưới
+            const extents = 8;
+            const minHeight = 2;
+            const randomY = (Math.random() * (extents - minHeight * 2)) - (extents / 2) + minHeight;
+
+            const pipeMat = new THREE.MeshStandardMaterial({ color: 0x2ecc71, roughness: 0.4 });
+            
+            // Ống trụ phía trên
+            const topLength = extents - randomY - (gap / 2);
+            const topGeo = new THREE.CylinderGeometry(pipeWidth/2, pipeWidth/2, topLength, 24);
+            const topPipe = new THREE.Mesh(topGeo, pipeMat);
+            topPipe.position.set(10, randomY + (gap / 2) + (topLength / 2), 0);
+            
+            // Ống trụ phía dưới
+            const bottomLength = extents + randomY - (gap / 2);
+            const botGeo = new THREE.CylinderGeometry(pipeWidth/2, pipeWidth/2, bottomLength, 24);
+            const botPipe = new THREE.Mesh(botGeo, pipeMat);
+            botPipe.position.set(10, randomY - (gap / 2) - (bottomLength / 2), 0);
+
+            scene.add(topPipe); scene.add(botPipe);
+            pipes.push({ top: topPipe, bottom: botPipe, topLen: topLength, botLen: bottomLength, passed: false });
+        }
+
+        // Hàm Reset khi chơi lại
+        function resetGame() {
+            bird.position.set(-4, 0, 0);
+            velocity = 0; score = 0; isGameOver = false;
+            document.getElementById('score').innerText = '0';
+            pipes.forEach(p => { scene.remove(p.top); scene.remove(p.bottom); });
+            pipes.length = 0;
+            frameCounter = 0;
+        }
+
+        // 5. Vòng Lặp Hoạt Họa Của Game (Game Loop)
+        let frameCounter = 0;
+        function animate() {
+            requestAnimationFrame(animate);
+            if (!isGameOver) {
+                // Áp dụng trọng lực rơi tự do
+                velocity += gravity;
+                bird.position.y += velocity;
+                bird.rotation.z = velocity * 4; // Hiệu ứng chúc đầu xuống/ngẩng đầu lên khi bay
+
+                // Cứ 120 khung hình thì tạo 1 cặp ống mới
+                frameCounter++;
+                if (frameCounter % 120 === 0) createPipe();
+
+                // Di chuyển các ống sang trái và kiểm tra va chạm
+                for (let i = pipes.length - 1; i >= 0; i--) {
+                    const p = pipes[i];
+                    p.top.position.x -= 0.06;
+                    p.bottom.position.x -= 0.06;
+
+                    // Tính điểm khi vượt qua ống
+                    if (!p.passed && p.top.position.x < bird.position.x) {
+                        p.passed = true;
+                        score++;
+                        document.getElementById('score').innerText = score;
+                    }
+
+                    // Xóa các ống đã chạy khuất màn hình
+                    if (p.top.position.x < -12) {
+                        scene.remove(p.top); scene.remove(p.bottom);
+                        pipes.splice(i, 1);
+                        continue;
+                    }
+
+                    // Kiểm tra va chạm giữa chim và ống
+                    if (Math.abs(bird.position.x - p.top.position.x) < 0.95) {
+                        if (bird.position.y + 0.4 > p.top.position.y - p.topLen/2 || 
+                            bird.position.y - 0.4 < p.bottom.position.y + p.botLen/2) {
+                            isGameOver = true;
+                        }
+                    }
+                }
+
+                // Kiểm tra nếu chạm mép trên hoặc mép dưới màn hình
+                if (bird.position.y < -5.5 || bird.position.y > 5.5) isGameOver = true;
+            } else {
+                document.getElementById('score').innerText = "GAME OVER\nẤn Space để chơi lại";
+            }
+            renderer.render(scene, camera);
+        }
+
+        // Tự động căn chỉnh lại kích thước game nếu phóng to/thu nhỏ cửa sổ
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
